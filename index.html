@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>영어공부하기</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: auto; padding: 20px; }
+        h2 { margin-top: 40px; }
+        textarea { width: 100%; height: 120px; margin-bottom: 10px; }
+        .btn { padding: 7px 15px; cursor: pointer; margin: 5px 0; }
+        .card { padding: 15px; border: 1px solid #ccc; margin: 10px 0; background: #fafafa; }
+        .list-item { padding: 10px; border: 1px solid #ccc; margin: 8px 0; cursor: pointer; background: #eef; }
+        .draggable { padding: 10px; margin: 6px 0; background: #e8e8ff; border: 1px solid #aaa; cursor: move; }
+    </style>
+</head>
+<body>
+
+<h1>영어공부하기</h1>
+
+<!-- ========== 네비게이션 버튼 ========== -->
+<div>
+    <button class="btn" onclick="showPage('home')">본문 입력</button>
+    <button class="btn" onclick="showPage('list')">학습 목록</button>
+</div>
+
+<hr>
+
+<!-- ===========================
+      1. 본문 입력 화면
+     =========================== -->
+<div id="home" class="page">
+    <h2>본문 입력</h2>
+
+    <p>영어 본문</p>
+    <textarea id="inputEng" placeholder="영어 본문 입력"></textarea>
+
+    <p>한국어 해석</p>
+    <textarea id="inputKor" placeholder="한국어 해석 입력"></textarea>
+
+    <button class="btn" onclick="savePassage()">저장하기</button>
+
+    <div id="saveMsg"></div>
+</div>
+
+<!-- ===========================
+      2. 학습 목록 화면
+     =========================== -->
+<div id="list" class="page" style="display:none;">
+    <h2>저장된 본문 목록</h2>
+    <div id="passageList"></div>
+</div>
+
+<!-- ===========================
+      3. 기능 선택 화면
+     =========================== -->
+<div id="selectMode" class="page" style="display:none;">
+    <h2>사용할 기능 선택</h2>
+    <button class="btn" onclick="goToWrite()">기능 1: 해석 보고 영어 쓰기</button><br>
+    <button class="btn" onclick="goToOrder()">기능 2: 문장 순서 맞추기</button>
+</div>
+
+<!-- ===========================
+      기능 1: 해석 → 영어 쓰기
+     =========================== -->
+<div id="writeMode" class="page" style="display:none;">
+    <h2>기능 1: 해석 보고 영어 쓰기</h2>
+    <div id="writeMeaning" class="card"></div>
+
+    <p>영어 작성:</p>
+    <textarea id="userWrite"></textarea>
+
+    <button class="btn" onclick="checkWriteAnswer()">정답 확인</button>
+    <div id="writeResult"></div>
+</div>
+
+<!-- ===========================
+      기능 2: 문장 순서 맞추기
+     =========================== -->
+<div id="orderMode" class="page" style="display:none;">
+    <h2>기능 2: 문장 순서 맞추기</h2>
+
+    <p>드래그해서 올바른 순서로 맞추세요.</p>
+    <div id="sentenceContainer"></div>
+
+    <button class="btn" onclick="checkOrderAnswer()">정답 확인</button>
+    <div id="orderResult"></div>
+</div>
+
+
+
+<script>
+let CURRENT_PASSAGE = null;
+
+/* =======================
+   페이지 전환
+   ======================= */
+function showPage(pageId) {
+    document.querySelectorAll('.page').forEach(p => p.style.display = "none");
+    document.getElementById(pageId).style.display = "block";
+
+    if (pageId === "list") loadPassages();
+}
+
+/* =======================
+   본문 저장
+   ======================= */
+function savePassage() {
+    let eng = document.getElementById("inputEng").value.trim();
+    let kor = document.getElementById("inputKor").value.trim();
+
+    if (!eng || !kor) {
+        alert("본문과 해석을 모두 입력해주세요.");
+        return;
+    }
+
+    let passages = JSON.parse(localStorage.getItem("passages") || "[]");
+
+    passages.push({ eng, kor });
+    localStorage.setItem("passages", JSON.stringify(passages));
+
+    let msg = document.getElementById("saveMsg");
+    msg.innerHTML = "<b>저장되었습니다!</b>";
+
+    // 3초 후 메시지 자동 삭제
+    setTimeout(() => {
+        msg.innerHTML = "";
+    }, 3000);
+
+    document.getElementById("inputEng").value = "";
+    document.getElementById("inputKor").value = "";
+}
+
+/* =======================
+   저장된 본문 목록 로드
+   ======================= */
+function loadPassages() {
+    let list = document.getElementById("passageList");
+    list.innerHTML = "";
+
+    let passages = JSON.parse(localStorage.getItem("passages") || "[]");
+
+    if (passages.length === 0) {
+        list.innerHTML = "<p>저장된 본문이 없습니다.</p>";
+        return;
+    }
+
+    passages.forEach((p, idx) => {
+        let div = document.createElement("div");
+        div.className = "list-item";
+        div.innerText = p.eng.split(".")[0] + "...";
+        div.onclick = () => selectPassage(idx);
+        list.appendChild(div);
+    });
+}
+
+/* =======================
+   본문 선택 → 기능 선택 화면
+   ======================= */
+function selectPassage(index) {
+    let passages = JSON.parse(localStorage.getItem("passages") || "[]");
+    CURRENT_PASSAGE = passages[index];
+
+    showPage("selectMode"); // 기능 선택 화면으로 이동
+}
+
+/* =======================
+   기능 선택 → 기능1 시작
+   ======================= */
+function goToWrite() {
+    showPage("writeMode");
+    startWriteMode();
+}
+
+/* =======================
+   기능 선택 → 기능2 시작
+   ======================= */
+function goToOrder() {
+    startOrderMode();
+}
+
+/* =======================
+   기능 1: 해석 보고 작성하기
+   ======================= */
+function startWriteMode() {
+    document.getElementById("writeMeaning").innerText = CURRENT_PASSAGE.kor;
+    document.getElementById("userWrite").value = "";
+    document.getElementById("writeResult").innerHTML = "";
+}
+
+function checkWriteAnswer() {
+    let user = document.getElementById("userWrite").value.trim();
+    let correct = CURRENT_PASSAGE.eng.trim();
+
+    let result = "<h4>결과</h4>";
+    if (user === correct) {
+        result += "<p style='color:green;'>정답입니다!</p>";
+    } else {
+        result += "<p style='color:red;'>틀렸습니다.</p>";
+        result += "<p><b>정답:</b> " + correct + "</p>";
+    }
+    document.getElementById("writeResult").innerHTML = result;
+}
+
+/* =======================
+   기능 2: 문장 순서 맞추기
+   ======================= */
+function startOrderMode() {
+    showPage("orderMode");
+
+    let sentences = CURRENT_PASSAGE.eng.split(".")
+        .map(s => s.trim())
+        .filter(s => s.length > 0);
+
+    let correctOrder = [...sentences];
+
+    sentences.sort(() => Math.random() - 0.5);
+
+    let container = document.getElementById("sentenceContainer");
+    container.innerHTML = "";
+
+    sentences.forEach(text => {
+        let div = document.createElement("div");
+        div.className = "draggable";
+        div.draggable = true;
+        div.innerText = text;
+
+        div.addEventListener("dragstart", dragStart);
+        div.addEventListener("dragover", dragOver);
+        div.addEventListener("drop", dropped);
+
+        container.appendChild(div);
+    });
+
+    container.dataset.answer = JSON.stringify(correctOrder);
+}
+
+let dragged;
+
+function dragStart(e) { dragged = e.target; }
+function dragOver(e) { e.preventDefault(); }
+function dropped(e) {
+    e.preventDefault();
+    if (!e.target.classList.contains("draggable")) return;
+
+    let container = document.getElementById("sentenceContainer");
+    container.insertBefore(dragged, e.target);
+}
+
+function checkOrderAnswer() {
+    let container = document.getElementById("sentenceContainer");
+    let userOrder = Array.from(container.children).map(div => div.innerText);
+    let correctOrder = JSON.parse(container.dataset.answer);
+
+    let result = "<h4>결과</h4>";
+
+    if (JSON.stringify(userOrder) === JSON.stringify(correctOrder)) {
+        result += "<p style='color:green;'>정답입니다! 완벽한 순서입니다.</p>";
+    } else {
+        result += "<p style='color:red;'>틀렸습니다.</p>";
+        result += "<p><b>정답:</b><br>" + correctOrder.join(" / ") + "</p>";
+    }
+
+    document.getElementById("orderResult").innerHTML = result;
+}
+</script>
+
+</body>
+</html>
